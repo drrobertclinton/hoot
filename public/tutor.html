@@ -5,9 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Hoot Tutor</title>
 <meta name="description" content="A tutor for every course from kindergarten through calculus, AP, ACT, SAT and state tests.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap">
+<link rel="preload" href="/fonts/atkinson-hyperlegible-400-latin.32010990.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/bricolage-grotesque-600-800-latin.11f6ab2d.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -351,13 +350,19 @@ async function send(text, hidden) {
   const wait = bubble("tutor thinking", N() === "Hoot" ? "Hoot is thinking…" : "Thinking…");
   try {
     const images = await Promise.all(photos.map(async p => ({ type: "image/jpeg", data: await b64(p.blob) })));
-    const d = await Maker.post("/api/study", {
+    const d = await Maker.stream("/api/study", {
       kind: "tutor", course: cur.c.id, unit: cur.unit, mode: cur.mode, help: settings.help, state: settings.state, look: lookNow(),
       messages: list.map(m => ({ role: m.role, text: m.text })), images,
+    }, piece => {
+      // First piece turns the "thinking" bubble into the reply, then it grows as Claude writes.
+      if (wait.classList.contains("thinking")) { wait.className = "bubble tutor"; wait.textContent = ""; }
+      wait.textContent += piece;
+      if (key() === k) wait.scrollIntoView({ block: "nearest" });
     });
     list.push({ role: "tutor", text: d.say });
     chats[k] = list.slice(-40); save(CHATS, chats);
-    wait.remove(); if (key() === k) bubble("tutor", d.say);
+    if (wait.isConnected) { wait.className = "bubble tutor"; wait.textContent = d.say; }
+    else if (key() === k) bubble("tutor", d.say);
     $("quick").hidden = false;
     Maker.status($("chatStatus"), "");
   } catch (e) {

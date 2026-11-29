@@ -20,14 +20,58 @@ window.Maker = (() => {
   const STOP_ALL = ["rate_limited", "server_misconfigured"];
   const errText = e => ERR[e && e.code] || "Something went wrong. Check your connection and try again.";
 
+  // Every request gets a deadline so a stuck connection can't leave the page busy forever.
+  // Study jobs can legitimately run for minutes; class lookups should answer in seconds.
+  const deadline = path => (String(path).startsWith("/api/study") ? 290000 : 25000);
+  function withTimeout(ms, opts) {
+    const ctl = new AbortController(); let t = setTimeout(() => ctl.abort(), ms);
+    return { opts: { ...opts, signal: ctl.signal }, ctl, clear: () => clearTimeout(t), reset: ms2 => { clearTimeout(t); t = setTimeout(() => ctl.abort(), ms2); } };
+  }
   async function api(path, opts) {
-    let r;
-    try { r = await fetch(path, opts); } catch { throw { code: "upstream_error" }; }
-    const j = await r.json().catch(() => null);
+    const w = withTimeout(deadline(path), opts);
+    let r, j;
+    try { r = await fetch(path, w.opts); j = await r.json().catch(() => null); } catch { throw { code: "upstream_error" }; } finally { w.clear(); }
     if (!r.ok || !j) throw { code: (j && j.code) || (r.status === 413 ? "too_large" : "upstream_error") };
     return j.data;
   }
   const post = (path, body) => api(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+  // Like post(), but the server sends the reply as it is written. onDelta(text)
+  // gets each new piece; resolves with {say}. Gives up if nothing arrives for 45s.
+  async function stream(path, body, onDelta) {
+    const w = withTimeout(45000, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, stream: true }) });
+    let r;
+    try {
+      r = await fetch(path, w.opts);
+      if (!/text\/event-stream/.test(r.headers.get("content-type") || "")) { // an error, or a server that doesn't stream
+        const j = await r.json().catch(() => null);
+        if (!r.ok || !j) throw { code: (j && j.code) || (r.status === 413 ? "too_large" : "upstream_error") };
+        return j.data;
+      }
+      let buf = "", result = null;
+      const take = chunk => {
+        buf += chunk;
+        let i;
+        while ((i = buf.indexOf("\n\n")) >= 0) {
+          const line = buf.slice(0, i).trim(); buf = buf.slice(i + 2);
+          if (!line.startsWith("data:")) continue;
+          let ev; try { ev = JSON.parse(line.slice(5)); } catch { continue; }
+          if (ev.t === "delta") onDelta(ev.text);
+          else if (ev.t === "done") result = { say: ev.say };
+          else if (ev.t === "error") throw { code: ev.code };
+        }
+      };
+      const dec = new TextDecoder();
+      if (r.body && r.body.getReader) {
+        const rd = r.body.getReader();
+        for (;;) { const { value, done } = await rd.read(); if (done) break; w.reset(45000); take(dec.decode(value, { stream: true })); }
+      } else take(await r.text());
+      if (!result) throw { code: "upstream_error" };
+      return result;
+    } catch (e) {
+      throw e && e.code ? e : { code: "upstream_error" };
+    } finally { w.clear(); }
+  }
 
   function status(el, msg, kind) {
     el.hidden = !msg; el.className = "status" + (kind === "err" ? " err" : "");
@@ -203,5 +247,5 @@ window.Maker = (() => {
     };
   }
 
-  return { api, post, status, errText, picker, build, cleanQuiz };
+  return { api, post, stream, status, errText, picker, build, cleanQuiz };
 })();
