@@ -8,7 +8,10 @@
   },
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
+    "stamp": "node scripts/stamp-assets.mjs",
+    "prestart": "node scripts/stamp-assets.mjs",
     "start": "node server.mjs",
+    "prebuild:cloudflare": "node scripts/stamp-assets.mjs",
     "build:cloudflare": "node cloudflare/build.mjs"
   },
   "keywords": [],

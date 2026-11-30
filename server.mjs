@@ -21,7 +21,8 @@ const send = (res, status, body, type = "application/json", headers = {}) => {
 
 // Static files: fonts have versioned names so they never change; everything
 // else is revalidated quickly so edits show up within minutes.
-const cacheFor = file => /[\\/]fonts[\\/]/.test(file) ? "public, max-age=31536000, immutable"
+// Requests that carry ?v=<content hash> (style.css, maker.js, curriculum.mjs) can also be kept forever.
+const cacheFor = (file, versioned) => versioned || /[\\/]fonts[\\/]/.test(file) ? "public, max-age=31536000, immutable"
   : /\.html$/.test(file) ? "public, max-age=60, stale-while-revalidate=600" : "public, max-age=300, stale-while-revalidate=86400";
 
 http.createServer(async (req, res) => {
@@ -48,7 +49,7 @@ http.createServer(async (req, res) => {
   try {
     const type = TYPES[path.extname(file)] || "application/octet-stream";
     let data = await readFile(file);
-    const headers = { "cache-control": cacheFor(file), vary: "accept-encoding" };
+    const headers = { "cache-control": cacheFor(file, url.searchParams.has("v") && !/\.html$/.test(file)), vary: "accept-encoding" };
     const accept = String(req.headers["accept-encoding"] || "");
     const enc = /^(text\/|image\/svg|application\/json)/.test(type) && data.length > 1024 ? (/\bbr\b/.test(accept) ? "br" : /\bgzip\b/.test(accept) ? "gzip" : null) : null;
     if (enc) {

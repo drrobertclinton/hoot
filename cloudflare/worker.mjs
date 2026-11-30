@@ -76,7 +76,7 @@ export default {
     if (!f) return new Response("Not found", { status: 404, headers: { "content-type": "text/plain" } });
     // Fonts have content-hashed names, so they can be kept forever; pages and
     // scripts are checked again within minutes so edits show up quickly.
-    const cache = url.pathname.startsWith("/fonts/") ? "public, max-age=31536000, immutable"
+    const cache = url.pathname.startsWith("/fonts/") || (url.searchParams.has("v") && !f[1].startsWith("text/html")) ? "public, max-age=31536000, immutable"
       : f[1].startsWith("text/html") ? "public, max-age=60, stale-while-revalidate=600" : "public, max-age=300, stale-while-revalidate=86400";
     return new Response(f[0], { headers: { "content-type": f[1], "cache-control": cache } });
   },
